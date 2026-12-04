@@ -430,12 +430,14 @@ V.newS = () => {
   const n = ui.newS; if (!n) return gone();
   let h = hdr('Buổi chơi mới') + '<main class="wrap">';
   h += `<p class="muted small">Tên buổi sẽ tự đặt theo ngày giờ bắt đầu, đổi lại được sau.</p>`;
-  h += `<h2 class="sec">Chọn người chơi <span class="muted">(${n.sel.length}/4 · bấm theo thứ tự ngồi)</span></h2>`;
+  const full = n.sel.length >= 4;
+  h += `<h2 class="sec">Chọn người chơi <span class="muted">(${n.sel.length}/4)</span></h2>`;
   h += db.players.length ? '<div class="chips">' + db.players.map(p => {
-    const i = n.sel.indexOf(p.id);
-    return `<button class="chip ${i>=0?'on':''}" data-act="nsToggle" data-p="${p.id}">${i>=0?`<span class="badge">${i+1}</span>`:''}${esc(p.name)}</button>`;
+    const on = n.sel.includes(p.id);
+    if (!on && full) return `<button class="chip off" disabled>${esc(p.name)}</button>`;
+    return `<button class="chip ${on?'on':''}" data-act="nsToggle" data-p="${p.id}">${on?'<span class="badge">✓</span>':''}${esc(p.name)}</button>`;
   }).join('') + '</div>' : '<p class="muted">Chưa có ai. Nhập tên người chơi bên dưới.</p>';
-  h += addPlayerRow('nsAdd');
+  h += full ? '<p class="muted small">Đã đủ 4 người. Muốn đổi người thì bấm vào tên đã chọn để bỏ chọn.</p>' : addPlayerRow('nsAdd');
   h += `<h2 class="sec">Luật tính điểm</h2>`;
   if (n.editRules) h += rulesForm(n.rules, 'ns');
   else h += `<div class="card"><div>${rulesSummary(n.rules)}</div><button class="link" data-act="nsRules">Sửa luật cho buổi này</button></div>`;
@@ -844,9 +846,10 @@ A.nsToggle = d => {
   render();
 };
 A.nsAdd = () => {
+  if (ui.newS.sel.length >= 4) return toast('Đã đủ 4 người');
   const inp = document.getElementById('newName'), p = addPlayer(inp.value);
   if (!p) return inp.focus();
-  if (!ui.newS.sel.includes(p.id) && ui.newS.sel.length < 4) ui.newS.sel.push(p.id);
+  if (!ui.newS.sel.includes(p.id)) ui.newS.sel.push(p.id);
   render(); const ni = document.getElementById('newName'); if (ni) ni.focus();
 };
 A.nsRules = () => { ui.newS.editRules = true; render(); };
