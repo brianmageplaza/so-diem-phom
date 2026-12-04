@@ -7,6 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sổ Phỏm">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Sổ điểm Phỏm</title>
 <style>
 :root{
@@ -77,6 +81,9 @@ button{cursor:pointer}
 .mini{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:14px}
 .note{border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--accent-soft);font-size:15px}
 .note.warn{background:var(--warn-soft);color:var(--warn)}
+.note.install{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.note.install .acts{display:flex;align-items:center;gap:2px;flex:none}
+.note.install .x{color:inherit;font-size:24px;width:36px;height:36px;opacity:.7}
 .hist{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;width:100%;text-align:left;display:block;color:var(--ink)}
 .hist .h1{display:flex;justify-content:space-between;gap:8px;font-size:14px}
 .hist .desc{font-size:14px;color:var(--muted);margin-top:2px}
@@ -410,6 +417,7 @@ V.home = () => {
   const live = ss.filter(s => !s.endedAt), done = ss.filter(s => s.endedAt);
   let h = hdr('Sổ điểm Phỏm', {back:false, right:`<button class="iconbtn" data-act="go" data-v="settings" aria-label="Cài đặt">⚙</button>`});
   h += '<main class="wrap">';
+  h += installBanner();
   if (needBackup()) h += `<div class="note warn">Lâu rồi chưa sao lưu dữ liệu ra file. <button class="link" data-act="backup">Sao lưu ngay</button></div>`;
   h += `<button class="btn primary big block" data-act="newSession">＋ Buổi chơi mới</button>`;
   if (live.length) h += '<h2 class="sec">Đang chơi</h2>' + live.map(sessionCard).join('');
@@ -695,6 +703,7 @@ V.player = ({id}) => {
 
 V.settings = () => {
   let h = hdr('Cài đặt') + '<main class="wrap">';
+  h += installCard();
   h += `<div class="card"><h3>Luật mặc định</h3><div>${rulesSummary(db.defaultRules)}</div><button class="link" data-act="openRules">Sửa luật mặc định</button></div>`;
   h += `<div class="card"><h3>Sao lưu dữ liệu</h3><p class="muted small" style="margin-top:0">Dữ liệu chỉ lưu trong trình duyệt của máy này. Nếu xóa dữ liệu trình duyệt hoặc đổi máy sẽ mất hết, nên thỉnh thoảng sao lưu ra file.</p>
     <div class="muted small">Lần sao lưu gần nhất: ${db.lastBackupAt ? `${fmtTime(db.lastBackupAt)} ${fmtDate(db.lastBackupAt)}` : 'chưa có'}</div>
@@ -1008,6 +1017,47 @@ document.addEventListener('change', e => {
   if (el.dataset && el.dataset.change === 'period'){ ui.period = el.value; render(); }
   if (el.dataset && el.dataset.change === 'sort'){ ui.sort = el.value; render(); }
 });
+
+/* ====================== CÀI APP LÊN MÀN HÌNH CHÍNH ====================== */
+const UA = navigator.userAgent;
+const IS_IOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IN_APP = /Zalo|FBAN|FBAV|Messenger|Instagram|Line\//i.test(UA);
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const HIDE_KEY = 'so-diem-phom-install-hidden';
+let installEvt = null;
+function installHidden(){ try { return Date.now() < +(localStorage.getItem(HIDE_KEY) || 0); } catch(e){ return false; } }
+function installBanner(){
+  if (isStandalone() || installHidden()) return '';
+  const x = `<button class="iconbtn x" data-act="hideInstall" aria-label="Ẩn">×</button>`;
+  if (IN_APP) return `<div class="note install"><div><b>Mở bằng ${IS_IOS ? 'Safari' : 'Chrome'} để cài app</b><div class="small">Bạn đang mở trong ứng dụng khác (như Zalo). Bấm menu ⋯ rồi chọn mở bằng trình duyệt, sau đó mới thêm được vào màn hình chính.</div></div>${x}</div>`;
+  if (installEvt) return `<div class="note install"><div><b>Cài app vào màn hình chính</b><div class="small">Mở nhanh như app, dùng được cả khi không có mạng.</div></div><div class="acts"><button class="btn primary" data-act="install">Cài app</button>${x}</div></div>`;
+  if (IS_IOS) return `<div class="note install"><div><b>Thêm vào màn hình chính</b><div class="small">Bấm nút Chia sẻ <b>⬆︎</b> của Safari rồi chọn <b>“Thêm vào MH chính”</b>. Sau đó luôn mở app từ biểu tượng đó, vì iPhone lưu dữ liệu riêng cho biểu tượng.</div></div>${x}</div>`;
+  return '';
+}
+function installCard(){
+  let body;
+  if (isStandalone()) body = '<span class="pos">✓ Đang mở từ màn hình chính.</span>';
+  else if (installEvt) body = `<button class="btn primary" data-act="install">Cài app vào màn hình chính</button>`;
+  else if (IN_APP) body = `Đang mở trong ứng dụng khác (như Zalo). Hãy mở link bằng ${IS_IOS ? 'Safari' : 'Chrome'} để cài.`;
+  else if (IS_IOS) body = `Trong Safari: bấm nút Chia sẻ <b>⬆︎</b> → <b>Thêm vào MH chính</b>. Luôn mở app từ biểu tượng đó.`;
+  else body = `Mở menu trình duyệt <b>⋮</b> → <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.`;
+  return `<div class="card"><h3>Cài app lên màn hình chính</h3><div>${body}</div></div>`;
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvt = e;
+  const v = stack[stack.length-1].v; if (v === 'home' || v === 'settings') render();
+});
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Đã cài app vào màn hình chính'); render(); });
+A.install = async () => {
+  const e = installEvt; if (!e) return;
+  installEvt = null; e.prompt();
+  try { await e.userChoice; } catch(_){}
+  render();
+};
+A.hideInstall = () => { try { localStorage.setItem(HIDE_KEY, String(Date.now() + 7*864e5)); } catch(e){} render(); };
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
 
 render();
 </script>
