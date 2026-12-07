@@ -140,7 +140,10 @@ select.inp{flex:none;width:100%}
 'use strict';
 /* ====================== DỮ LIỆU ====================== */
 const KEY = 'so-diem-phom-v1';
-const DEFAULT_RULES = {nhi4:1, ba4:2, bet4:3, nhi3:1, ba3:2, nhi2:1, chay:4, chot:4, u:5, money:10000};
+// denlang: null = luôn bằng điểm ù
+const DEFAULT_RULES = {nhi4:1, ba4:2, bet4:3, nhi3:1, ba3:2, nhi2:1, chay:4, chot:4, u:5, denlang:null, money:10000};
+const DEN_REASONS = ['Rút thừa bài','Chia sai bài','Đánh 2 lần','Lỗi khác'];
+const denLangPay = r => (r.denlang === null || r.denlang === undefined || r.denlang === '') ? r.u : r.denlang;
 const PAL = ['#2563eb','#dc2626','#059669','#d97706','#7c3aed','#0891b2','#db2777','#65a30d'];
 const WD = ['Chủ Nhật','Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy'];
 const RANKN = ['Nhất','Nhì','Ba','Bét'];
@@ -157,7 +160,7 @@ function migrate(d){
   o.sessions.forEach(s => {
     s.rules = {...DEFAULT_RULES, ...(s.rules||{})};
     s.events = Array.isArray(s.events) ? s.events : [];
-    s.events.forEach(e => { if (e.type==='round'){ e.ranks=e.ranks||[]; e.chay=e.chay||[]; e.chot=e.chot||[]; e.winner=e.winner||null; e.den=e.den||null; } });
+    s.events.forEach(e => { if (e.type==='round'){ e.ranks=e.ranks||[]; e.chay=e.chay||[]; e.chot=e.chot||[]; e.winner=e.winner||null; e.den=e.den||null; e.faulter=e.faulter||null; e.reason=e.reason||null; e.chotOff=!!e.chotOff; } });
   });
   return o;
 }
@@ -203,7 +206,7 @@ function sessDur(s){
   return end - s.startedAt;
 }
 function rulesSummary(r){
-  return `Nhì ${r.nhi4} · Ba ${r.ba4} · Bét ${r.bet4} · Cháy ${r.chay} · Ăn chốt ${r.chot} · Ù ${r.u}/người · 1 điểm = ${fmtVnd(r.money)}`;
+  return `Nhì ${r.nhi4} · Ba ${r.ba4} · Bét ${r.bet4} · Cháy ${r.chay} · Ăn chốt ${r.chot} · Ù ${r.u}/người · Đền làng ${denLangPay(r)}/người · 1 điểm = ${fmtVnd(r.money)}`;
 }
 
 /* ====================== TÍNH ĐIỂM ====================== */
@@ -212,7 +215,9 @@ function rankPays(r, n){
   if (n === 3) return [0, r.nhi3, r.ba3];
   return [0, r.nhi2];
 }
+const chotCounts = e => !(e.kind === 'denlang' && e.chotOff);
 function roundWinner(e){
+  if (e.kind === 'denlang') return null;   // ván hủy, không có người thắng
   if (e.kind === 'u') return e.winner;
   return e.ranks.length ? e.ranks[0] : e.chay[0];   // cả làng cháy → người cháy đầu tiên nhất
 }
@@ -220,7 +225,11 @@ function roundDeltas(e, r){
   const d = {}; e.players.forEach(p => d[p] = 0);
   const pay = (from, to, amt) => { if (!amt || from === to) return; d[from] -= amt; d[to] += amt; };
   const w = roundWinner(e);
-  if (e.kind === 'u'){
+  if (e.kind === 'denlang'){
+    // người phạm lỗi trả cho mỗi người còn lại
+    const amt = denLangPay(r);
+    e.players.forEach(p => pay(e.faulter, p, amt));
+  } else if (e.kind === 'u'){
     const others = e.players.filter(p => p !== w);
     if (e.den) pay(e.den, w, r.u * others.length);
     else others.forEach(p => pay(p, w, r.u));
@@ -229,7 +238,7 @@ function roundDeltas(e, r){
     e.ranks.forEach((p,i) => { if (i > 0) pay(p, w, pays[i] || 0); });
     e.chay.forEach(p => pay(p, w, r.chay));
   }
-  (e.chot||[]).forEach(c => pay(c.victim, c.eater, r.chot));
+  if (chotCounts(e)) (e.chot||[]).forEach(c => pay(c.victim, c.eater, r.chot));
   return d;
 }
 function replay(s){
@@ -252,7 +261,7 @@ function replay(s){
 const sortByTotal = R => [...R.order].sort((a,b) => (R.totals[b]||0) - (R.totals[a]||0));
 const colorMap = R => { const m={}; R.order.forEach((p,i) => m[p] = PAL[i % PAL.length]); return m; };
 
-function blankStat(){ return {rounds:0,nhat:0,nhi:0,ba:0,bet:0,chay:0,u:0,den:0,biU:0,anChot:0,biChot:0,allChayWin:0,best:null,worst:null,maxWin:0,maxLose:0,curW:0,curL:0}; }
+function blankStat(){ return {rounds:0,nhat:0,nhi:0,ba:0,bet:0,chay:0,u:0,den:0,denLang:0,biU:0,anChot:0,biChot:0,allChayWin:0,best:null,worst:null,maxWin:0,maxLose:0,curW:0,curL:0}; }
 function sessionStats(s){
   const R = replay(s), st = {}, series = {}, cum = {}, seen = new Set();
   R.order.forEach(p => { st[p] = blankStat(); series[p] = [null]; cum[p] = 0; });
@@ -268,7 +277,9 @@ function sessionStats(s){
       if (v > 0){ x.curW++; x.curL = 0; } else if (v < 0){ x.curL++; x.curW = 0; } else { x.curW = 0; x.curL = 0; }
       x.maxWin = Math.max(x.maxWin, x.curW); x.maxLose = Math.max(x.maxLose, x.curL);
     }
-    if (e.kind === 'u'){
+    if (e.kind === 'denlang'){
+      st[e.faulter].denLang++;
+    } else if (e.kind === 'u'){
       st[e.winner].u++;
       if (e.den) st[e.den].den++;
       else e.players.forEach(p => { if (p !== e.winner) st[p].biU++; });
@@ -279,7 +290,7 @@ function sessionStats(s){
       e.ranks.forEach((p,i) => { st[p][['nhat','nhi','ba','bet'][i]]++; });
       e.chay.forEach(p => st[p].chay++);
     }
-    (e.chot||[]).forEach(c => { st[c.eater].anChot++; st[c.victim].biChot++; });
+    if (chotCounts(e)) (e.chot||[]).forEach(c => { st[c.eater].anChot++; st[c.victim].biChot++; });
     for (const p in deltas) cum[p] += deltas[p];
     R.order.forEach(p => series[p][idx] = seen.has(p) ? cum[p] : null);
   });
@@ -298,7 +309,7 @@ function settle(totals){
   }
   return out;
 }
-const SUMK = ['rounds','nhat','nhi','ba','bet','chay','u','den','biU','anChot','biChot','allChayWin'];
+const SUMK = ['rounds','nhat','nhi','ba','bet','chay','u','den','denLang','biU','anChot','biChot','allChayWin'];
 function aggregate(sessions){
   const A = {}, rec = {bestRound:null, worstRound:null, bestSess:null, worstSess:null, mostU:null, mostChay:null};
   for (const s of sessions){
@@ -390,22 +401,26 @@ function rulesForm(r, form){
     ['Bàn 3 người (không có Bét)', [['nhi3','Nhì trả'],['ba3','Ba trả']]],
     ['Bàn 2 người', [['nhi2','Nhì trả']]],
     ['Cháy, ăn chốt, ù', [['chay','Cháy (móm) trả Nhất'],['chot','Bị ăn chốt trả người ăn'],['u','Ù: mỗi người trả']]],
+    ['Đền làng', [['denlang','Người phạm lỗi trả mỗi người']]],
     ['Quy ra tiền', [['money','Tiền cho 1 điểm (đồng)']]],
   ];
-  return F.map(([t, fs]) => `<div class="card"><h3>${t}</h3>${fs.map(([k,l]) => `<label class="field"><span>${l}</span><input class="inp" type="number" inputmode="numeric" min="0" step="1" value="${r[k]}" data-rule="${k}" data-form="${form}"></label>`).join('')}</div>`).join('');
+  const note = t => t === 'Đền làng' ? '<div class="muted small">Để trống thì luôn bằng điểm ù.</div>' : '';
+  const val = k => (r[k] === null || r[k] === undefined) ? '' : r[k];
+  return F.map(([t, fs]) => `<div class="card"><h3>${t}</h3>${fs.map(([k,l]) => `<label class="field"><span>${l}</span><input class="inp" type="number" inputmode="numeric" min="0" step="1" value="${val(k)}" ${k==='denlang'?'placeholder="= điểm ù"':''} data-rule="${k}" data-form="${form}"></label>`).join('')}${note(t)}</div>`).join('');
 }
 
 /* ====================== MÔ TẢ VÁN ====================== */
 function describeRound(e){
   const n = id => esc(pname(id));
   let t;
-  if (e.kind === 'u') t = `<b>Ù: ${n(e.winner)}</b>` + (e.den ? ` · ${n(e.den)} đền` : '');
+  if (e.kind === 'denlang') t = `<b>Đền làng: ${n(e.faulter)}</b>` + (e.reason ? ` (${esc(e.reason.toLowerCase())})` : '');
+  else if (e.kind === 'u') t = `<b>Ù: ${n(e.winner)}</b>` + (e.den ? ` · ${n(e.den)} đền` : '');
   else if (!e.ranks.length) t = `Cả làng cháy · <b>${n(e.chay[0])}</b> cháy đầu nên nhất`;
   else {
     t = e.ranks.map((p,i) => `${RANKN[i]} ${n(p)}`).join(' · ');
     if (e.chay.length) t += ` · Cháy: ${e.chay.map(n).join(', ')}`;
   }
-  if (e.chot && e.chot.length) t += ' · ' + e.chot.map(c => `${n(c.eater)} ăn chốt ${n(c.victim)}`).join(', ');
+  if (e.chot && e.chot.length) t += ' · ' + e.chot.map(c => `${n(c.eater)} ăn chốt ${n(c.victim)}`).join(', ') + (chotCounts(e) ? '' : ' (không tính)');
   return t;
 }
 
@@ -460,7 +475,8 @@ V.session = ({id}) => {
   h += '<main class="wrap">';
   h += `<div class="muted small">Bắt đầu ${fmtTime(s.startedAt)} ${fmtDate(s.startedAt)} · ${R.rounds.length} ván · ${fmtDur(sessDur(s))}</div>`;
   if (s.endedAt) h += `<div class="note">Buổi đã kết thúc lúc ${fmtTime(s.endedAt)}. <button class="link" data-act="reopenS" data-id="${id}">Mở lại để chơi tiếp</button></div>`;
-  const last = R.rounds[R.rounds.length-1];
+  // ván đền làng coi như chia lại: người đánh trước giữ nguyên như ván bị hủy
+  const last = [...R.rounds].reverse().find(r => r.e.kind !== 'denlang');
   if (!s.endedAt && last){
     const w = roundWinner(last.e);
     if (R.active.includes(w)) h += `<div class="note">Ván ${R.rounds.length+1}: <b>${esc(pname(w))}</b> đánh trước</div>`;
@@ -506,8 +522,13 @@ V.round = () => {
   const n = dr.players.length;
   const nm = p => `${dot(col[p])}${esc(pname(p))}`;
   let h = hdr(dr.rid ? `Sửa ván ${no}` : `Ván ${no}`) + '<main class="wrap">';
-  h += `<div class="seg"><button class="${dr.kind==='normal'?'on':''}" data-act="dKind" data-k="normal">Ván thường</button><button class="${dr.kind==='u'?'on':''}" data-act="dKind" data-k="u">Có người Ù</button></div>`;
-  if (dr.kind === 'normal'){
+  h += `<div class="seg"><button class="${dr.kind==='normal'?'on':''}" data-act="dKind" data-k="normal">Ván thường</button><button class="${dr.kind==='u'?'on':''}" data-act="dKind" data-k="u">Có người Ù</button><button class="${dr.kind==='denlang'?'on':''}" data-act="dKind" data-k="denlang">Đền làng</button></div>`;
+  if (dr.kind === 'denlang'){
+    const amt = denLangPay(s.rules);
+    h += `<div class="note small">Ván bị hủy vì có người làm sai luật. Người phạm lỗi trả mỗi người còn lại <b>${amt} điểm</b> (${fmtVnd(amt*s.rules.money)}).</div>`;
+    h += `<h2 class="sec">Ai phạm lỗi?</h2><div class="chips">` + dr.players.map(p => `<button class="chip bad ${dr.faulter===p?'on':''}" data-act="dFault" data-p="${p}">${nm(p)}</button>`).join('') + '</div>';
+    h += `<h2 class="sec">Lý do <span class="muted">· không bắt buộc</span></h2><div class="chips">` + DEN_REASONS.map(x => `<button class="chip ${dr.reason===x?'on':''}" data-act="dReason" data-r="${x}">${x}</button>`).join('') + '</div>';
+  } else if (dr.kind === 'normal'){
     h += `<h2 class="sec">Xếp hạng <span class="muted">· bấm theo thứ tự Nhất → ${n>=4?'Bét':n===3?'Ba':'Nhì'}</span></h2><div class="chips">`;
     h += dr.players.map(p => {
       if (dr.chay.includes(p)) return `<button class="chip off" disabled>${nm(p)} <small>cháy</small></button>`;
@@ -524,8 +545,10 @@ V.round = () => {
       h += dr.players.filter(p => p !== dr.winner).map(p => `<button class="chip bad ${dr.den===p?'on':''}" data-act="dDen" data-p="${p}">${nm(p)} đền</button>`).join('') + '</div>';
     }
   }
-  h += `<h2 class="sec">Ăn chốt</h2>`;
-  h += dr.chot.map((c,i) => `<div class="list-row"><span class="grow"><b>${esc(pname(c.eater))}</b> ăn chốt của <b>${esc(pname(c.victim))}</b> <span class="muted">(${s.rules.chot} điểm)</span></span><button class="link danger" data-act="dChotDel" data-i="${i}">Xóa</button></div>`).join('');
+  const chotOn = !(dr.kind === 'denlang' && dr.chotOff);
+  h += `<h2 class="sec">Ăn chốt${dr.kind === 'denlang' ? ' <span class="muted">· trước khi xảy ra lỗi</span>' : ''}</h2>`;
+  if (dr.kind === 'denlang') h += `<div class="chips" style="margin-bottom:8px"><button class="chip ${chotOn?'on':''}" data-act="dChotOff">${chotOn?'<span class="badge">✓</span>':''}Tính điểm ăn chốt</button></div>`;
+  h += dr.chot.map((c,i) => `<div class="list-row" ${chotOn?'':'style="opacity:.5"'}><span class="grow"><b>${esc(pname(c.eater))}</b> ăn chốt của <b>${esc(pname(c.victim))}</b> <span class="muted">(${chotOn ? s.rules.chot + ' điểm' : 'không tính'})</span></span><button class="link danger" data-act="dChotDel" data-i="${i}">Xóa</button></div>`).join('');
   if (dr.pick === null) h += `<button class="btn" data-act="dChotStart">＋ Thêm ăn chốt</button>`;
   else if (dr.pick === '') h += `<div class="card"><h3>Ai ăn chốt?</h3><div class="chips">${dr.players.map(p => `<button class="chip" data-act="dChotEater" data-p="${p}">${nm(p)}</button>`).join('')}</div><button class="link" data-act="dChotCancel">Hủy</button></div>`;
   else h += `<div class="card"><h3>${esc(pname(dr.pick))} ăn chốt của ai?</h3><div class="chips">${dr.players.filter(p => p !== dr.pick).map(p => `<button class="chip bad" data-act="dChotVictim" data-p="${p}">${nm(p)}</button>`).join('')}</div><button class="link" data-act="dChotCancel">Hủy</button></div>`;
@@ -542,16 +565,18 @@ V.round = () => {
   return h;
 };
 function validate(dr){
+  if (dr.kind === 'denlang') return dr.faulter ? {ok:true} : {ok:false, msg:'Chọn người phạm lỗi'};
   if (dr.kind === 'u') return dr.winner ? {ok:true} : {ok:false, msg:'Chọn người ù'};
   const un = dr.players.filter(p => !dr.ranks.includes(p) && !dr.chay.includes(p));
   if (un.length) return {ok:false, msg:`Chưa xếp: ${un.map(p => esc(pname(p))).join(', ')}`};
   return {ok:true};
 }
 function toEvent(dr){
-  const u = dr.kind === 'u';
+  const u = dr.kind === 'u', dl = dr.kind === 'denlang', nm = dr.kind === 'normal';
   return {type:'round', players:[...dr.players], kind:dr.kind,
-    ranks: u ? [] : [...dr.ranks], chay: u ? [] : [...dr.chay],
+    ranks: nm ? [...dr.ranks] : [], chay: nm ? [...dr.chay] : [],
     winner: u ? dr.winner : null, den: u ? (dr.den || null) : null,
+    faulter: dl ? dr.faulter : null, reason: dl ? (dr.reason || null) : null, chotOff: dl ? !!dr.chotOff : false,
     chot: dr.chot.map(c => ({...c}))};
 }
 function autoFill(dr){
@@ -603,7 +628,7 @@ V.sstats = ({id}) => {
   h += `<div class="card"><h3>Ai trả ai</h3>` + (set.length ? set.map(x => `<div class="row" style="padding:5px 0"><span>${esc(pname(x.from))} → <b>${esc(pname(x.to))}</b></span><b>${fmtVnd(x.amt*rate)}</b></div>`).join('') : '<p class="muted" style="margin:0">Chưa ai thắng thua.</p>') + '</div>';
   if (R.rounds.length){
     h += `<div class="card"><h3>Điểm qua từng ván</h3>${lineChart(ord.map(p => ({color:col[p], vals:series[p]})), R.rounds.length)}<div class="legend">${ord.map(p => `<span>${dot(col[p])}${esc(pname(p))}</span>`).join('')}</div></div>`;
-    const rows = [['Số ván chơi','rounds'],['Nhất','nhat'],['Nhì','nhi'],['Ba','ba'],['Bét','bet'],['Cháy','chay'],['Ù','u'],['Đền','den'],['Ăn chốt','anChot'],['Bị ăn chốt','biChot']];
+    const rows = [['Số ván chơi','rounds'],['Nhất','nhat'],['Nhì','nhi'],['Ba','ba'],['Bét','bet'],['Cháy','chay'],['Ù','u'],['Đền ù','den'],['Đền làng','denLang'],['Ăn chốt','anChot'],['Bị ăn chốt','biChot']];
     if (ord.some(p => st[p].allChayWin)) rows.push(['Nhất do cả làng cháy','allChayWin']);
     let t = `<div class="scroll"><table class="tbl"><thead><tr><th></th>${ord.map(p => `<th>${esc(pname(p))}</th>`).join('')}</tr></thead><tbody>`;
     t += rows.map(([l,k]) => `<tr><td>${l}</td>${ord.map(p => `<td>${st[p][k] || (k==='rounds'?0:'·')}</td>`).join('')}</tr>`).join('');
@@ -615,7 +640,7 @@ V.sstats = ({id}) => {
     h += `<div class="card"><h3>Chỉ số từng người</h3>${t}</tbody></table></div></div>`;
     const hl = [];
     const topBy = (k, label) => { const mx = Math.max(0, ...ord.map(p => st[p][k])); if (!mx) return; const who = ord.filter(p => st[p][k] === mx); hl.push(`${label}: <b>${who.map(p => esc(pname(p))).join(', ')}</b> (${mx} lần)`); };
-    topBy('u','Ù nhiều nhất'); topBy('chay','Cháy nhiều nhất'); topBy('anChot','Ăn chốt nhiều nhất'); topBy('biChot','Bị ăn chốt nhiều nhất'); topBy('den','Đền nhiều nhất');
+    topBy('u','Ù nhiều nhất'); topBy('chay','Cháy nhiều nhất'); topBy('anChot','Ăn chốt nhiều nhất'); topBy('biChot','Bị ăn chốt nhiều nhất'); topBy('den','Đền ù nhiều nhất'); topBy('denLang','Đền làng nhiều nhất');
     let br = null; R.rounds.forEach(r => { for (const p in r.deltas) if (!br || r.deltas[p] > br.v) br = {v:r.deltas[p], p, no:r.no}; });
     if (br && br.v > 0) hl.push(`Ván đậm nhất: <b>ván ${br.no}</b>, ${esc(pname(br.p))} ${fmtPts(br.v)} (${fmtMoney(br.v*rate)})`);
     if (hl.length) h += `<div class="card"><h3>Điểm nhấn</h3>${hl.map(x => `<div style="padding:3px 0">${x}</div>`).join('')}</div>`;
@@ -665,7 +690,7 @@ V.gstats = () => {
   if (rec.mostU) R.push(`Ù nhiều nhất trong một buổi: <b>${esc(pname(rec.mostU.pid))}</b> ${rec.mostU.v} lần <span class="muted">(${sn(rec.mostU.sid)})</span>`);
   if (rec.mostChay) R.push(`Cháy nhiều nhất trong một buổi: <b>${esc(pname(rec.mostChay.pid))}</b> ${rec.mostChay.v} lần <span class="muted">(${sn(rec.mostChay.sid)})</span>`);
   if (R.length) h += `<div class="card"><h3>Kỷ lục</h3>${R.map(x => `<div style="padding:4px 0">${x}</div>`).join('')}</div>`;
-  const keys = [['Nhất','nhat'],['Nhì','nhi'],['Ba','ba'],['Bét','bet'],['Cháy','chay'],['Ù','u'],['Đền','den'],['Ăn chốt','anChot'],['Bị ăn chốt','biChot'],['Buổi thắng','wins'],['Buổi thua','losses']];
+  const keys = [['Nhất','nhat'],['Nhì','nhi'],['Ba','ba'],['Bét','bet'],['Cháy','chay'],['Ù','u'],['Đền ù','den'],['Đền làng','denLang'],['Ăn chốt','anChot'],['Bị ăn chốt','biChot'],['Buổi thắng','wins'],['Buổi thua','losses']];
   h += `<div class="card"><h3>Chi tiết</h3><div class="scroll"><table class="tbl"><thead><tr><th></th>${list.map(a => `<th>${esc(pname(a.pid))}</th>`).join('')}</tr></thead><tbody>${keys.map(([l,k]) => `<tr><td>${l}</td>${list.map(a => `<td>${a[k]}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
   return h + '</main>';
 };
@@ -686,7 +711,7 @@ V.player = ({id}) => {
     h += '<p class="muted">Người này chưa chơi ván nào.</p>';
   } else {
     h += `<div class="card" style="text-align:center"><div class="muted small">Tổng thắng thua</div><div style="font-size:32px;font-weight:750" class="${cls(a.money)}">${fmtMoney(a.money)}</div><div class="muted small">${fmtPts(a.points)} điểm · ${a.sessions} buổi · ${a.rounds} ván · thắng ${a.wins} / thua ${a.losses} buổi</div></div>`;
-    h += `<div class="kpis">${[['Nhất',a.nhat],['Ù',a.u],['Cháy',a.chay],['Ăn chốt',a.anChot],['Bị ăn chốt',a.biChot],['Đền',a.den]].map(([l,v]) => `<div class="kpi"><b>${v}</b><span>${l} · ${pct(v,a.rounds)}</span></div>`).join('')}</div>`;
+    h += `<div class="kpis">${[['Nhất',a.nhat],['Nhì',a.nhi],['Ù',a.u],['Bét',a.bet],['Cháy',a.chay],['Đền làng',a.denLang],['Ăn chốt',a.anChot],['Bị ăn chốt',a.biChot],['Đền ù',a.den]].map(([l,v]) => `<div class="kpi"><b>${v}</b><span>${l} · ${pct(v,a.rounds)}</span></div>`).join('')}</div>`;
     const rows = [];
     [...db.sessions].sort((x,y) => x.startedAt - y.startedAt).forEach(s => {
       const R = replay(s); if (!R.order.includes(id)) return;
@@ -897,12 +922,12 @@ A.undo = async d => {
 A.newRound = d => {
   const s = getS(d.id), R = replay(s);
   if (R.active.length < 2) return toast('Cần ít nhất 2 người');
-  ui.draft = {sid:d.id, rid:null, kind:'normal', players:[...R.active], ranks:[], chay:[], winner:null, den:null, chot:[], pick:null};
+  ui.draft = {sid:d.id, rid:null, kind:'normal', players:[...R.active], ranks:[], chay:[], winner:null, den:null, faulter:null, reason:null, chotOff:false, chot:[], pick:null};
   go('round');
 };
 A.editRound = d => {
   const s = getS(d.id), e = s.events.find(x => x.id === d.rid); if (!e) return;
-  ui.draft = {sid:d.id, rid:e.id, kind:e.kind, players:[...e.players], ranks:[...e.ranks], chay:[...e.chay], winner:e.winner, den:e.den, chot:e.chot.map(c => ({...c})), pick:null};
+  ui.draft = {sid:d.id, rid:e.id, kind:e.kind, players:[...e.players], ranks:[...e.ranks], chay:[...e.chay], winner:e.winner, den:e.den, faulter:e.faulter, reason:e.reason, chotOff:!!e.chotOff, chot:e.chot.map(c => ({...c})), pick:null};
   go('round');
 };
 A.dKind = d => { ui.draft.kind = d.k; render(); };
@@ -921,6 +946,9 @@ A.dChay = d => {
 };
 A.dWin = d => { const dr = ui.draft; dr.winner = d.p; if (dr.den === d.p) dr.den = null; render(); };
 A.dDen = d => { ui.draft.den = d.p || null; render(); };
+A.dFault = d => { ui.draft.faulter = d.p; render(); };
+A.dReason = d => { const dr = ui.draft; dr.reason = dr.reason === d.r ? null : d.r; render(); };
+A.dChotOff = () => { ui.draft.chotOff = !ui.draft.chotOff; render(); };
 A.dChotStart = () => { ui.draft.pick = ''; render(); };
 A.dChotEater = d => { ui.draft.pick = d.p; render(); };
 A.dChotVictim = d => { const dr = ui.draft; dr.chot.push({eater:dr.pick, victim:d.p}); dr.pick = null; render(); };
@@ -1008,6 +1036,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset && el.dataset.rule){
     const target = el.dataset.form === 'ns' ? (ui.newS && ui.newS.rules) : ui.rulesDraft;
+    if (target && el.dataset.rule === 'denlang' && el.value.trim() === ''){ target.denlang = null; return; }
     const v = Math.round(Number(el.value));
     if (target && el.value !== '' && isFinite(v) && v >= 0) target[el.dataset.rule] = v;
   }
