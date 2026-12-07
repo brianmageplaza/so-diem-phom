@@ -545,12 +545,9 @@ V.round = () => {
       h += dr.players.filter(p => p !== dr.winner).map(p => `<button class="chip bad ${dr.den===p?'on':''}" data-act="dDen" data-p="${p}">${nm(p)} đền</button>`).join('') + '</div>';
     }
   }
-  const chotOn = !(dr.kind === 'denlang' && dr.chotOff);
   h += `<h2 class="sec">Ăn chốt${dr.kind === 'denlang' ? ' <span class="muted">· trước khi xảy ra lỗi</span>' : ''}</h2>`;
-  if (dr.kind === 'denlang') h += `<div class="chips" style="margin-bottom:8px"><button class="chip ${chotOn?'on':''}" data-act="dChotOff">${chotOn?'<span class="badge">✓</span>':''}Tính điểm ăn chốt</button></div>`;
-  h += dr.chot.map((c,i) => `<div class="list-row" ${chotOn?'':'style="opacity:.5"'}><span class="grow"><b>${esc(pname(c.eater))}</b> ăn chốt của <b>${esc(pname(c.victim))}</b> <span class="muted">(${chotOn ? s.rules.chot + ' điểm' : 'không tính'})</span></span><button class="link danger" data-act="dChotDel" data-i="${i}">Xóa</button></div>`).join('');
-  if (dr.pick === null) h += `<button class="btn" data-act="dChotStart">＋ Thêm ăn chốt</button>`;
-  else if (dr.pick === '') h += `<div class="card"><h3>Ai ăn chốt?</h3><div class="chips">${dr.players.map(p => `<button class="chip" data-act="dChotEater" data-p="${p}">${nm(p)}</button>`).join('')}</div><button class="link" data-act="dChotCancel">Hủy</button></div>`;
+  h += dr.chot.map((c,i) => `<div class="list-row"><span class="grow"><b>${esc(pname(c.eater))}</b> ăn chốt của <b>${esc(pname(c.victim))}</b> <span class="muted">(${s.rules.chot} điểm)</span></span><button class="link danger" data-act="dChotDel" data-i="${i}">Xóa</button></div>`).join('');
+  if (!dr.pick) h += `<div class="muted small" style="margin-bottom:6px">${dr.chot.length ? 'Còn ai ăn chốt nữa thì bấm tiếp:' : 'Ai ăn chốt? Không có thì bỏ qua.'}</div><div class="chips">${dr.players.map(p => `<button class="chip" data-act="dChotEater" data-p="${p}">${nm(p)}</button>`).join('')}</div>`;
   else h += `<div class="card"><h3>${esc(pname(dr.pick))} ăn chốt của ai?</h3><div class="chips">${dr.players.filter(p => p !== dr.pick).map(p => `<button class="chip bad" data-act="dChotVictim" data-p="${p}">${nm(p)}</button>`).join('')}</div><button class="link" data-act="dChotCancel">Hủy</button></div>`;
   if (dr.rid) h += `<div style="margin-top:28px"><button class="link danger" data-act="dDelete">Xóa ván này</button></div>`;
   h += '</main>';
@@ -576,7 +573,7 @@ function toEvent(dr){
   return {type:'round', players:[...dr.players], kind:dr.kind,
     ranks: nm ? [...dr.ranks] : [], chay: nm ? [...dr.chay] : [],
     winner: u ? dr.winner : null, den: u ? (dr.den || null) : null,
-    faulter: dl ? dr.faulter : null, reason: dl ? (dr.reason || null) : null, chotOff: dl ? !!dr.chotOff : false,
+    faulter: dl ? dr.faulter : null, reason: dl ? (dr.reason || null) : null, chotOff: false,
     chot: dr.chot.map(c => ({...c}))};
 }
 function autoFill(dr){
@@ -922,12 +919,12 @@ A.undo = async d => {
 A.newRound = d => {
   const s = getS(d.id), R = replay(s);
   if (R.active.length < 2) return toast('Cần ít nhất 2 người');
-  ui.draft = {sid:d.id, rid:null, kind:'normal', players:[...R.active], ranks:[], chay:[], winner:null, den:null, faulter:null, reason:null, chotOff:false, chot:[], pick:null};
+  ui.draft = {sid:d.id, rid:null, kind:'normal', players:[...R.active], ranks:[], chay:[], winner:null, den:null, faulter:null, reason:null, chot:[], pick:null};
   go('round');
 };
 A.editRound = d => {
   const s = getS(d.id), e = s.events.find(x => x.id === d.rid); if (!e) return;
-  ui.draft = {sid:d.id, rid:e.id, kind:e.kind, players:[...e.players], ranks:[...e.ranks], chay:[...e.chay], winner:e.winner, den:e.den, faulter:e.faulter, reason:e.reason, chotOff:!!e.chotOff, chot:e.chot.map(c => ({...c})), pick:null};
+  ui.draft = {sid:d.id, rid:e.id, kind:e.kind, players:[...e.players], ranks:[...e.ranks], chay:[...e.chay], winner:e.winner, den:e.den, faulter:e.faulter, reason:e.reason, chot:e.chotOff ? [] : e.chot.map(c => ({...c})), pick:null};
   go('round');
 };
 A.dKind = d => { ui.draft.kind = d.k; render(); };
@@ -948,8 +945,6 @@ A.dWin = d => { const dr = ui.draft; dr.winner = d.p; if (dr.den === d.p) dr.den
 A.dDen = d => { ui.draft.den = d.p || null; render(); };
 A.dFault = d => { ui.draft.faulter = d.p; render(); };
 A.dReason = d => { const dr = ui.draft; dr.reason = dr.reason === d.r ? null : d.r; render(); };
-A.dChotOff = () => { ui.draft.chotOff = !ui.draft.chotOff; render(); };
-A.dChotStart = () => { ui.draft.pick = ''; render(); };
 A.dChotEater = d => { ui.draft.pick = d.p; render(); };
 A.dChotVictim = d => { const dr = ui.draft; dr.chot.push({eater:dr.pick, victim:d.p}); dr.pick = null; render(); };
 A.dChotCancel = () => { ui.draft.pick = null; render(); };
