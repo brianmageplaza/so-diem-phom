@@ -1,6 +1,6 @@
 {
-  "name": "Sổ điểm Phỏm",
-  "short_name": "Sổ Phỏm",
+  "name": "Sổ Điểm Tá Lả",
+  "short_name": "Sổ Tá Lả",
   "description": "Ghi và tính điểm cho đội chơi phỏm, quy ra tiền, thống kê từng buổi.",
   "lang": "vi",
   "id": "./",

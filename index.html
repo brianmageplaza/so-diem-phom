@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#166534">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Sổ Phỏm">
+<meta name="apple-mobile-web-app-title" content="Sổ Tá Lả">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<title>Sổ điểm Phỏm</title>
+<title>Sổ Điểm Tá Lả</title>
 <style>
 :root{
   --bg:#f4f1ea;--card:#ffffff;--ink:#1c1917;--muted:#78716c;--line:#e7e2d9;
@@ -430,7 +430,7 @@ const V = {};
 V.home = () => {
   const ss = [...db.sessions].sort((a,b) => b.startedAt - a.startedAt);
   const live = ss.filter(s => !s.endedAt), done = ss.filter(s => s.endedAt);
-  let h = hdr('Sổ điểm Phỏm', {back:false, right:`<button class="iconbtn" data-act="go" data-v="settings" aria-label="Cài đặt">⚙</button>`});
+  let h = hdr('Sổ Điểm Tá Lả', {back:false, right:`<button class="iconbtn" data-act="go" data-v="settings" aria-label="Cài đặt">⚙</button>`});
   h += '<main class="wrap">';
   h += installBanner();
   if (needBackup()) h += `<div class="note warn">Lâu rồi chưa sao lưu dữ liệu ra file. <button class="link" data-act="backup">Sao lưu ngay</button></div>`;
@@ -823,7 +823,7 @@ function drawImage(s){
       y += 62;
     });
   }
-  g.fillStyle = '#a8a29e'; g.font = `400 26px ${F}`; g.fillText(`Sổ điểm Phỏm · 1 điểm = ${fmtVnd(rate)}`, P, H-36);
+  g.fillStyle = '#a8a29e'; g.font = `400 26px ${F}`; g.fillText(`Sổ Điểm Tá Lả · 1 điểm = ${fmtVnd(rate)}`, P, H-36);
   return c;
 }
 function downloadBlob(blob, name){
@@ -856,7 +856,7 @@ document.getElementById('restoreFile').addEventListener('change', async e => {
   if (!f) return;
   let data;
   try { data = JSON.parse(await f.text()); } catch(err){ toast('File không đúng định dạng'); return; }
-  if (!data || !Array.isArray(data.sessions) || !Array.isArray(data.players)){ toast('Đây không phải file sao lưu của Sổ điểm Phỏm'); return; }
+  if (!data || !Array.isArray(data.sessions) || !Array.isArray(data.players)){ toast('Đây không phải file sao lưu của Sổ Điểm Tá Lả'); return; }
   const ok = await ask({title:'Khôi phục dữ liệu?', text:`File có ${data.sessions.length} buổi và ${data.players.length} người chơi. Toàn bộ dữ liệu hiện tại trên máy sẽ bị thay thế.`, ok:'Khôi phục', danger:true});
   if (!ok) return;
   db = migrate(data); persist(false); toast('Đã khôi phục dữ liệu'); goHome(); render();
